@@ -648,6 +648,15 @@ void proxmark5_frame_require_sync(void) {
     frame_context.sync_needed = true;
 }
 
+bool proxmark5_frame_break_loop(void) {
+    // A running mode may be blocking the ping normally sent after a timeout.
+    // Send the break first. It has no ACK, so only a fresh echo confirms recovery.
+    if(proxmark5_frame_operation_cancelled()) return false;
+    proxmark5_frame_require_sync();
+    if(!proxmark5_frame_send_ng_internal(CMD_BREAK_LOOP, NULL, 0, true)) return false;
+    return proxmark5_frame_synchronize();
+}
+
 bool proxmark5_frame_synchronize(void) {
     frame_context.sync_before_send = true;
     return proxmark5_frame_echo(NULL);

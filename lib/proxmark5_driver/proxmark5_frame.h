@@ -20,6 +20,8 @@ void proxmark5_frame_end_operation(void);
 // A cancelled or timed-out custom wait can leave a late reply on the link.
 void proxmark5_frame_require_sync(void);
 bool proxmark5_frame_synchronize(void);
+// With the link held, request an exit and check for a fresh ping reply.
+bool proxmark5_frame_break_loop(void);
 bool proxmark5_frame_echo(uint32_t* rtt_ms);
 
 // Parse packet, print debug packets, and cache non-print responses.

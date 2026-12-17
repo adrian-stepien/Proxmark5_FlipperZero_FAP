@@ -24,7 +24,18 @@ typedef enum {
     StandaloneConfirmClear,
     StandaloneSaving,
     StandaloneRunning,
+    StandaloneStopping,
+    StandaloneStopResult,
 } StandaloneStage;
+
+typedef enum {
+    StandaloneJobNone,
+    StandaloneJobRefresh,
+    StandaloneJobAssign,
+    StandaloneJobLayout,
+    StandaloneJobRun,
+    StandaloneJobStop,
+} StandaloneJob;
 
 typedef struct {
     StandaloneStage stage;
@@ -50,7 +61,7 @@ struct StandalonePage {
     View* view;
     FuriThread* worker;
     volatile bool cancel;
-    bool pending;
+    StandaloneJob pending;
     bool notice_pending;
     bool ok_down;
 };
@@ -105,6 +116,10 @@ static void standalone_draw_layout(Canvas* canvas, const StandaloneModel* model)
     elements_button_center(canvas, "Apply");
 }
 
+static bool standalone_can_stop(const StandaloneModel* model) {
+    return !model->check_build && (model->error == PM3_ETIMEOUT || model->error == PM3_EIO);
+}
+
 static void standalone_draw(Canvas* canvas, void* context) {
     const StandaloneModel* model = context;
     canvas_clear(canvas);
@@ -116,6 +131,22 @@ static void standalone_draw(Canvas* canvas, void* context) {
         bool saving = model->stage == StandaloneSaving;
         canvas_draw_str(canvas, 4, 28, saving ? "Saving..." : "Reading PM5 modes...");
         if(!saving) elements_button_center(canvas, "Cancel");
+        return;
+    }
+    if(model->stage == StandaloneStopping || model->stage == StandaloneStopResult) {
+        canvas_draw_str(canvas, 4, 10, "Stop mode");
+        canvas_set_font(canvas, FontSecondary);
+        if(model->stage == StandaloneStopping) {
+            canvas_draw_str(canvas, 4, 28, "Waiting for PM5...");
+        } else if(model->error == PM3_SUCCESS) {
+            canvas_draw_str(canvas, 4, 28, "PM5 responding");
+            elements_button_center(canvas, "Reload");
+        } else {
+            canvas_draw_str(canvas, 4, 24, "Stop unconfirmed");
+            canvas_draw_str(canvas, 4, 37, "Try the PM5 button");
+            elements_button_left(canvas, "Stop");
+            elements_button_center(canvas, "Retry");
+        }
         return;
     }
     if(model->stage == StandaloneError) {
@@ -140,8 +171,10 @@ static void standalone_draw(Canvas* canvas, void* context) {
             elements_button_center(canvas, "Retry");
             return;
         }
-        canvas_draw_str(
-            canvas, 4, 25, model->favorites_error ? "Favourites unavailable" : "Modes unavailable");
+        const char* detail = model->favorites_error ? "Favourites unavailable" :
+                                                      "Modes unavailable";
+        if(standalone_can_stop(model)) detail = "Mode may be running";
+        canvas_draw_str(canvas, 4, 25, detail);
         const char* reason = "PM5 error";
         switch(model->error) {
         case PM3_ETIMEOUT:
@@ -163,6 +196,7 @@ static void standalone_draw(Canvas* canvas, void* context) {
         char message[32];
         snprintf(message, sizeof(message), "%s (%d)", reason, model->error);
         canvas_draw_str(canvas, 4, 37, message);
+        if(standalone_can_stop(model)) elements_button_left(canvas, "Stop");
         elements_button_center(canvas, "Retry");
         return;
     }
@@ -184,8 +218,8 @@ static void standalone_draw(Canvas* canvas, void* context) {
         canvas_draw_str(canvas, 4, 10, "Running");
         canvas_set_font(canvas, FontSecondary);
         canvas_draw_str(canvas, 4, 25, model->running);
-        canvas_draw_str(canvas, 4, 37, "PM5 button stops mode");
-        elements_button_center(canvas, "Stop wait");
+        canvas_draw_str(canvas, 4, 37, "Back only ends wait");
+        elements_button_center(canvas, "Stop mode");
         return;
     }
 
@@ -306,14 +340,6 @@ static int standalone_request(
     return result;
 }
 
-typedef enum {
-    StandaloneJobNone,
-    StandaloneJobRefresh,
-    StandaloneJobAssign,
-    StandaloneJobLayout,
-    StandaloneJobRun,
-} StandaloneJob;
-
 typedef struct {
     StandalonePage* page;
     StandaloneJob job;
@@ -330,6 +356,9 @@ static int standalone_execute(
     pm5_favorites_t* favorites,
     bool* favorites_error) {
     const volatile bool* cancel = &args->page->cancel;
+    if(args->job == StandaloneJobStop) {
+        return proxmark5_frame_break_loop() ? PM3_SUCCESS : PM3_ETIMEOUT;
+    }
     if(args->job == StandaloneJobRun) {
         return standalone_request(
             CMD_PM5_STANDALONE_START, &args->run, sizeof(args->run), NULL, cancel);
@@ -383,11 +412,16 @@ static int32_t standalone_worker(void* context) {
     model->favorites_error = favorites_error && result != PM3_EOPABORTED;
     model->stage = StandaloneReady;
     const char* notice = NULL;
-    if(args->job == StandaloneJobRun) {
-        notice = result == PM3_SUCCESS    ? "Done" :
-                 result == PM3_EOPABORTED ? "Wait cancelled" :
-                 result == PM3_ETIMEOUT   ? "No exit reply" :
-                                            "Run failed";
+    if(args->job == StandaloneJobStop) {
+        model->stage = StandaloneStopResult;
+    } else if(args->job == StandaloneJobRun) {
+        if(standalone_can_stop(model)) {
+            model->stage = StandaloneError;
+        } else {
+            notice = result == PM3_SUCCESS    ? "Done" :
+                     result == PM3_EOPABORTED ? "Wait cancelled" :
+                                                "Run failed";
+        }
     } else if(result == PM3_SUCCESS) {
         model->settings = favorites;
         model->setup_selected = false;
@@ -426,7 +460,7 @@ static void standalone_spawn(StandalonePage* page, const StandaloneJobArgs* job)
     *args = *job;
     args->page = page;
     page->cancel = false;
-    page->pending = false;
+    page->pending = StandaloneJobNone;
     page->notice_pending = args->job != StandaloneJobRefresh;
     // Leave room for the mode list, packet and SPI transmit buffer.
     page->worker = furi_thread_alloc_ex("PM5Modes", 6144, standalone_worker, args);
@@ -443,8 +477,11 @@ static bool standalone_reap(StandalonePage* page) {
 
 void standalone_page_tick(StandalonePage* page) {
     if(!standalone_reap(page)) return;
-    if(page->pending) {
-        standalone_page_start(page);
+    if(page->pending != StandaloneJobNone) {
+        StandaloneModel* model = view_get_model(page->view);
+        model->accept_result = true;
+        view_commit_model(page->view, false);
+        standalone_spawn(page, &(StandaloneJobArgs){.job = page->pending});
         return;
     }
     // The short OK event arrives on release, possibly after the notice expires.
@@ -509,7 +546,8 @@ static bool standalone_input(InputEvent* event, void* context) {
     StandaloneModel* model = view_get_model(page->view);
     uint8_t slot = model->slot_cursor;
 
-    if(model->stage == StandaloneSaving) {
+    // Leaving the view cancels the worker and discards any queued Stop.
+    if(model->stage == StandaloneSaving || model->stage == StandaloneStopping) {
         view_commit_model(page->view, false);
         return true;
     }
@@ -519,7 +557,20 @@ static bool standalone_input(InputEvent* event, void* context) {
         return false;
     }
 
-    if(model->stage == StandaloneError && key == InputKeyOk && idle) {
+    bool retry = model->stage == StandaloneError || model->stage == StandaloneStopResult;
+    if(model->stage == StandaloneRunning && key == InputKeyOk) {
+        // Cancel only the wait. Let the worker release the link before sending Stop.
+        model->accept_result = false;
+        model->stage = StandaloneStopping;
+        page->cancel = true;
+        page->pending = StandaloneJobStop;
+        redraw = true;
+    } else if(retry && idle && key == InputKeyLeft && standalone_can_stop(model)) {
+        model->accept_result = true;
+        model->stage = StandaloneStopping;
+        args.job = StandaloneJobStop;
+        redraw = true;
+    } else if(retry && key == InputKeyOk && idle) {
         model->accept_result = true;
         model->stage = StandaloneLoading;
         args.job = StandaloneJobRefresh;
@@ -528,7 +579,7 @@ static bool standalone_input(InputEvent* event, void* context) {
         if(key == InputKeyOk || key == InputKeyBack) {
             page->cancel = true;
             if(page->pending) {
-                page->pending = false;
+                page->pending = StandaloneJobNone;
                 model->stage = StandaloneError;
                 model->favorites_error = false;
                 model->check_build = false;
@@ -661,7 +712,7 @@ static bool standalone_input(InputEvent* event, void* context) {
 
 void standalone_page_stop(StandalonePage* page) {
     page->cancel = true;
-    page->pending = false;
+    page->pending = StandaloneJobNone;
 }
 
 static void standalone_exit(void* context) {
@@ -685,7 +736,7 @@ StandalonePage* standalone_page_create(void) {
 
 void standalone_page_start(StandalonePage* page) {
     page->ok_down = false;
-    page->pending = !standalone_reap(page);
+    page->pending = standalone_reap(page) ? StandaloneJobNone : StandaloneJobRefresh;
     StandaloneModel* model = view_get_model(page->view);
     model->accept_result = !page->pending;
     model->stage = StandaloneLoading;

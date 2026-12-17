@@ -65,10 +65,17 @@ Up and Down select a row. In Extended, the list scrolls through all 15 slots.
 - **Tap Left (Assign)** to edit the highlighted slot. The picker opens on its current assignment. Press OK to save a change or Back to return without saving.
 - To clear a favourite, select **(empty)** on the first page and confirm the slot number with OK.
 - **Right (Modes)** opens the installed modes. Left and Right change pages. Back returns to the slots.
-- **OK** runs the selected mode or opens the picker for an empty slot. During a run, OK stops waiting for the PM5. The mode can keep running on the PM5.
+- **OK** runs the selected mode or opens the picker for an empty slot.
 
 The app reads the slots back after a change. While a message such as **Saved** replaces the button labels, OK only dismisses the message.
 Reopen the page to see edits made in the client. **Changed on PM5** means the settings changed while you were editing. Press Retry to reload.
+
+### Stopping a mode
+
+Press **OK (Stop mode)** while a mode is running. Pressing **Back** instead leaves the screen without sending a stop request. The app ignores Back while a stop or save is in progress.
+If you reopen Standalone Modes and the PM5 does not reply, press **Left (Stop)**.
+
+The app asks the PM5 to exit and checks for a fresh ping reply. **PM5 responding** means the device is answering commands again. Press **Reload** to read the slots. If you see **Stop unconfirmed**, try the PM5 button. A mode that has stopped checking for commands cannot be stopped remotely.
 
 ## Links
 
