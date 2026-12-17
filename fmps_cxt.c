@@ -120,6 +120,10 @@ static bool fmps_cxt_custom_event_callback(void* context, uint32_t event) {
         view_dispatcher_switch_to_view(app->view_dispatcher, BwmPowerViewId);
         bwm_power_page_start(app->bwm_power);
         return true;
+    case OperateOpenStandalone:
+        view_dispatcher_switch_to_view(app->view_dispatcher, StandalonePageViewId);
+        standalone_page_start(app->standalone_page);
+        return true;
     case OperateOpenLiveVoltage:
         view_dispatcher_switch_to_view(app->view_dispatcher, LiveVoltagePageViewId);
         return true;
@@ -157,11 +161,17 @@ static void fmps_cxt_tick(void* context) {
     status_report_tick(app->status_report);
     simple_reader_page_tick(app->simple_reader_page);
     bwm_power_page_tick(app->bwm_power);
+    standalone_page_tick(app->standalone_page);
 }
 
 static uint32_t status_page_previous_callback(void* context) {
     StatusPage* status_page = context;
     status_page_stop(status_page);
+    return HardwareMenuViewId;
+}
+
+static uint32_t standalone_page_previous_callback(void* context) {
+    standalone_page_stop(context);
     return HardwareMenuViewId;
 }
 
@@ -284,6 +294,11 @@ Proxmark5App* proxmark5_app_alloc() {
     view_set_previous_callback(bwm_power_view, hardware_menu_previous_callback);
     view_dispatcher_add_view(app->view_dispatcher, BwmPowerViewId, bwm_power_view);
 
+    app->standalone_page = standalone_page_create();
+    View* standalone_view = standalone_page_get_view(app->standalone_page);
+    view_set_previous_callback(standalone_view, standalone_page_previous_callback);
+    view_dispatcher_add_view(app->view_dispatcher, StandalonePageViewId, standalone_view);
+
     // Set the back event callback to handle the back button press, and pass the app context to it
     view_dispatcher_set_event_callback_context(app->view_dispatcher, app);
     view_dispatcher_set_navigation_event_callback(
@@ -309,6 +324,7 @@ void proxmark5_app_free(Proxmark5App* app) {
     waveform_page_wait(app->waveform_page);
     simple_reader_page_stop_worker(app->simple_reader_page);
     bwm_power_page_stop_worker(app->bwm_power);
+    standalone_page_stop_worker(app->standalone_page);
 
     view_dispatcher_remove_view(app->view_dispatcher, WaveformViewId);
     waveform_page_free(app->waveform_page);
@@ -350,6 +366,8 @@ void proxmark5_app_free(Proxmark5App* app) {
     }
     view_dispatcher_remove_view(app->view_dispatcher, BwmPowerViewId);
     bwm_power_page_free(app->bwm_power);
+    view_dispatcher_remove_view(app->view_dispatcher, StandalonePageViewId);
+    standalone_page_free(app->standalone_page);
     view_dispatcher_remove_view(app->view_dispatcher, AntennaCheckPageViewId);
     antenna_check_page_free(app->antenna_check_page);
     view_dispatcher_remove_view(app->view_dispatcher, LiveVoltagePageViewId);

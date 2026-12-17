@@ -16,6 +16,7 @@
 #include "pages/antenna_check_page.h"
 #include "pages/bwm_power_page.h"
 #include "pages/live_voltage_page.h"
+#include "pages/standalone_page.h"
 #include "pages/simple_reader_page.h"
 #include "pages/waveform_page.h"
 
@@ -39,6 +40,7 @@ typedef enum {
     SavedTagReadViewId,
     SimpleReaderPageViewId,
     WaveformViewId,
+    StandalonePageViewId,
 } Proxmark5ViewId;
 
 typedef struct {
@@ -57,6 +59,7 @@ typedef struct {
     BwmPowerPage* bwm_power;
     SimpleReaderPage* simple_reader_page;
     WaveformPage* waveform_page;
+    StandalonePage* standalone_page;
     TextBox* saved_tag_view;
     FuriString* saved_tag_text;
 } Proxmark5App;

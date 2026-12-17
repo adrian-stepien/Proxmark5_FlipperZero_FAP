@@ -45,6 +45,31 @@ connection result and Read, Saved, Capture and Hardware.
   edit, Left/Right to choose and OK to apply. Back before Apply discards the
   edit.
 
+## Hardware → Standalone Modes
+
+Requires PM5 firmware built with `STANDALONE=PM5MULTI`. Older launcher builds offer four fixed slots.
+
+**Hold Left** on any slot to open Setup. From slot 1, **Up → OK** also works.
+Choose a layout with Up and Down. Press OK to apply or Back to cancel.
+The PM5 uses the new layout on the next button hold. Hidden favourites stay saved.
+The cursor stays on the same slot unless the new layout hides it, in which case it returns to slot 1.
+
+- **1 · Single** runs slot 1 directly when you release the PM5 button.
+- **4 · Classic** uses one LED per favourite, from D through A.
+- **15 · Extended** uses binary LEDs. A, B, C and D represent 8, 4, 2 and 1.
+
+### Editing favourites
+
+Up and Down select a row. In Extended, the list scrolls through all 15 slots.
+
+- **Tap Left (Assign)** to edit the highlighted slot. The picker opens on its current assignment. Press OK to save a change or Back to return without saving.
+- To clear a favourite, select **(empty)** on the first page and confirm the slot number with OK.
+- **Right (Modes)** opens the installed modes. Left and Right change pages. Back returns to the slots.
+- **OK** runs the selected mode or opens the picker for an empty slot. During a run, OK stops waiting for the PM5. The mode can keep running on the PM5.
+
+The app reads the slots back after a change. While a message such as **Saved** replaces the button labels, OK only dismisses the message.
+Reopen the page to see edits made in the client. **Changed on PM5** means the settings changed while you were editing. Press Retry to reload.
+
 ## Links
 
 - [Proxmark3 firmware](https://github.com/RfidResearchGroup/proxmark3)

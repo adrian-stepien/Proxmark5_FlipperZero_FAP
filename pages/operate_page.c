@@ -46,6 +46,12 @@ OperatePage* operate_page_create(SubmenuItemCallback callback, void* context) {
         context);
     submenu_add_item(
         operate_page->hardware_submenu, "PM5 Report", OperateOpenReport, callback, context);
+    submenu_add_item(
+        operate_page->hardware_submenu,
+        "Standalone Modes",
+        OperateOpenStandalone,
+        callback,
+        context);
     return operate_page;
 }
 
