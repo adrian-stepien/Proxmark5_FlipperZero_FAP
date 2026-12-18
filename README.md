@@ -47,35 +47,14 @@ connection result and Read, Saved, Capture and Hardware.
 
 ## Hardware → Standalone Modes
 
-Requires PM5 firmware built with `STANDALONE=PM5MULTI`. Older launcher builds offer four fixed slots.
+The PM5 needs firmware with **STANDALONE=PM5MULTI**. The Flipper and client share the same favourites. Reopen the page to see changes made in the client.
 
-**Hold Left** on any slot to open Setup. From slot 1, **Up → OK** also works.
-Choose a layout with Up and Down. Press OK to apply or Back to cancel.
-The PM5 uses the new layout on the next button hold. Hidden favourites stay saved.
-The cursor stays on the same slot unless the new layout hides it, in which case it returns to slot 1.
+- **Up / Down** select a slot. Tap **Left** to assign a mode or choose **(empty)** to clear it.
+- **Hold Left** to switch between 1, 4 and 15 slots. Hidden favourites stay saved.
+- **Right** lists installed modes. **Back** returns to the slots.
+- **OK** runs a filled slot or edits an empty one. While running, **OK** requests a stop. **Back** only ends the wait.
 
-- **1 · Single** runs slot 1 directly when you release the PM5 button.
-- **4 · Classic** uses one LED per favourite, from D through A.
-- **15 · Extended** uses binary LEDs. A, B, C and D represent 8, 4, 2 and 1.
-
-### Editing favourites
-
-Up and Down select a row. In Extended, the list scrolls through all 15 slots.
-
-- **Tap Left (Assign)** to edit the highlighted slot. The picker opens on its current assignment. Press OK to save a change or Back to return without saving.
-- To clear a favourite, select **(empty)** on the first page and confirm the slot number with OK.
-- **Right (Modes)** opens the installed modes. Left and Right change pages. Back returns to the slots.
-- **OK** runs the selected mode or opens the picker for an empty slot.
-
-The app reads the slots back after a change. While a message such as **Saved** replaces the button labels, OK only dismisses the message.
-Reopen the page to see edits made in the client. **Changed on PM5** means the settings changed while you were editing. Press Retry to reload.
-
-### Stopping a mode
-
-Press **OK (Stop mode)** while a mode is running. Pressing **Back** instead leaves the screen without sending a stop request. The app ignores Back while a stop or save is in progress.
-If you reopen Standalone Modes and the PM5 does not reply, press **Left (Stop)**.
-
-The app asks the PM5 to exit and checks for a fresh ping reply. **PM5 responding** means the device is answering commands again. Press **Reload** to read the slots. If you see **Stop unconfirmed**, try the PM5 button. A mode that has stopped checking for commands cannot be stopped remotely.
+[See the screens, PM5 button controls and LED colours](docs/standalone.md)
 
 ## Links
 
