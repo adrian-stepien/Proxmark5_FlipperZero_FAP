@@ -19,6 +19,7 @@ typedef struct {
     size_t capacity;
     size_t length;
     uint16_t cmd;
+    bool fixed;
     int status;
 } CollectedReply;
 
@@ -57,12 +58,16 @@ static void proxmark5_frame_unlock(void) {
     }
 }
 
-void proxmark5_frame_collect_download(uint16_t cmd, uint8_t* data, size_t capacity) {
+static void start_collection(uint16_t cmd, uint8_t* data, size_t capacity, bool fixed) {
     proxmark5_frame_lock();
     furi_assert(data && capacity && !frame_context.collected.data);
     frame_context.collected = (CollectedReply){
-        .data = data, .capacity = capacity, .cmd = cmd, .status = PM3_SUCCESS};
+        .data = data, .capacity = capacity, .cmd = cmd, .status = PM3_SUCCESS, .fixed = fixed};
     proxmark5_frame_unlock();
+}
+
+void proxmark5_frame_collect_download(uint16_t cmd, uint8_t* data, size_t capacity) {
+    start_collection(cmd, data, capacity, false);
 }
 
 int proxmark5_frame_finish_download(size_t* length) {
@@ -79,30 +84,36 @@ static uint16_t pm5_u16_le(uint8_t* data) {
     return (uint16_t)data[0] | ((uint16_t)data[1] << 8);
 }
 
-static uint32_t pm5_u32_le(uint8_t* data) {
+static uint32_t pm5_u32_le(const uint8_t* data) {
     return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16) |
            ((uint32_t)data[3] << 24);
 }
 
+static bool collection_complete(const CollectedReply* reply) {
+    // Downloads end with a separate command. A fixed reply ends on its first frame.
+    return reply->status != PM3_SUCCESS || (reply->fixed && reply->length != 0);
+}
 
-static bool collect_ng_download(uint16_t cmd, int status, uint8_t* data, size_t length) {
+static int collect_payload(CollectedReply* reply, const uint8_t* data, size_t length) {
+    if(reply->fixed) {
+        if(length != reply->capacity) return PM3_ESOFT;
+    } else {
+        if(length <= sizeof(uint32_t) || pm5_u32_le(data) != reply->length) return PM3_EPARTIAL;
+        data += sizeof(uint32_t);
+        length -= sizeof(uint32_t);
+    }
+    if(length > reply->capacity - reply->length) return PM3_EOVFLOW;
+    memcpy(reply->data + reply->length, data, length);
+    reply->length += length;
+    return PM3_SUCCESS;
+}
+
+static bool collect_ng_reply(uint16_t cmd, int status, const uint8_t* data, size_t length) {
     proxmark5_frame_lock();
     CollectedReply* reply = &frame_context.collected;
     bool matched = reply->data && reply->cmd == cmd;
-    if(matched && reply->status == PM3_SUCCESS) {
-        if(status != PM3_SUCCESS) {
-            reply->status = status;
-        } else if(length <= sizeof(uint32_t) || pm5_u32_le(data) != reply->length) {
-            reply->status = PM3_EPARTIAL;
-        } else {
-            size_t count = length - sizeof(uint32_t);
-            if(count > reply->capacity - reply->length) {
-                reply->status = PM3_EOVFLOW;
-            } else {
-                memcpy(reply->data + reply->length, data + sizeof(uint32_t), count);
-                reply->length += count;
-            }
-        }
+    if(matched && !collection_complete(reply)) {
+        reply->status = status == PM3_SUCCESS ? collect_payload(reply, data, length) : status;
     }
     proxmark5_frame_unlock();
     return matched;
@@ -248,7 +259,7 @@ static bool proxmark5_frame_handle_ng_packet(uint8_t* packet, size_t packet_len)
     }
 
     uint8_t* payload = packet + sizeof(PacketResponseNGPreamble);
-    if(ng && collect_ng_download(cmd, status, payload, payload_length)) return true;
+    if(ng && collect_ng_reply(cmd, status, payload, payload_length)) return true;
 
     if(cmd == CMD_DEBUG_PRINT_STRING) {
         if(ng) {
@@ -467,11 +478,14 @@ bool proxmark5_frame_get_response(PacketResponseNG* packet) {
 // after the PM3 had actually replied, which is why it looked like a response-handling
 // bug rather than a stack one.
 bool proxmark5_frame_take_by_cmd(uint16_t cmd, PacketResponseNG* packet) {
-    if(packet == NULL) {
-        return false;
-    }
-
     proxmark5_frame_lock();
+    if(!packet) {
+        // A fixed reply goes directly into the caller's buffer, outside the ring.
+        const CollectedReply* reply = &frame_context.collected;
+        bool ready = reply->fixed && reply->cmd == cmd && collection_complete(reply);
+        proxmark5_frame_unlock();
+        return ready;
+    }
 
     if(frame_context.head == frame_context.tail) {
         proxmark5_frame_unlock();
@@ -583,7 +597,7 @@ void SendCommandOLD(
     (void)proxmark5_com_send_spi((uint8_t*)&tx, sizeof(tx));
 }
 
-bool SendCommandNG(uint16_t cmd, uint8_t* data, size_t len) {
+static bool prepare_ng_send(void) {
     const volatile bool* cancel = frame_context.operation_cancel;
     if(cancel && *cancel) return false;
     if(frame_context.sync_before_send && !proxmark5_frame_synchronize()) {
@@ -593,10 +607,54 @@ bool SendCommandNG(uint16_t cmd, uint8_t* data, size_t len) {
             return false;
         }
     }
-    if(cancel && *cancel) return false;
+    return !(cancel && *cancel);
+}
+
+bool SendCommandNG(uint16_t cmd, uint8_t* data, size_t len) {
+    if(!prepare_ng_send()) return false;
     bool sent = proxmark5_frame_send_ng_internal(cmd, data, len, true);
     if(!sent) frame_context.sync_needed = true;
     return sent;
+}
+
+int proxmark5_frame_request_fixed(uint16_t cmd, void* data, size_t size, uint32_t timeout_ms) {
+    if(!data || !size || size > PM3_CMD_DATA_WIRE_MAX) return PM3_EINVARG;
+    const uint32_t start = furi_get_tick();
+    // Drain late replies before making the caller's buffer visible to RX.
+    if(!prepare_ng_send()) return proxmark5_frame_operation_cancelled() ? PM3_EOPABORTED : PM3_EIO;
+    if(furi_get_tick() - start >= timeout_ms) return PM3_ETIMEOUT;
+    if(!proxmark5_com_prepare_large_reply(size)) return PM3_EMALLOC;
+
+    start_collection(cmd, data, size, true);
+    bool sent = !proxmark5_frame_operation_cancelled() &&
+                proxmark5_frame_send_ng_internal(cmd, NULL, 0, true);
+    uint32_t elapsed = furi_get_tick() - start;
+    int result;
+    if(!sent || elapsed >= timeout_ms) {
+        proxmark5_frame_require_sync();
+        result = sent ? PM3_ETIMEOUT : PM3_EIO;
+        if(proxmark5_frame_operation_cancelled()) result = PM3_EOPABORTED;
+    } else {
+        result = proxmark5_frame_wait(cmd, NULL, timeout_ms - elapsed, frame_context.operation_cancel);
+    }
+
+    size_t length;
+    int status = proxmark5_frame_finish_download(&length);
+    proxmark5_com_release_large_reply();
+    return result == PM3_SUCCESS ? status : result;
+}
+
+void proxmark5_frame_require_sync(void) {
+    frame_context.sync_needed = true;
+}
+
+bool proxmark5_frame_break_loop(void) {
+    // A running mode may be blocking the ping normally sent after a timeout.
+    // Send the break first. It has no ACK, so only a fresh echo confirms recovery.
+    if(proxmark5_frame_operation_cancelled()) return false;
+    proxmark5_frame_require_sync();
+    if(!proxmark5_frame_send_ng_internal(CMD_BREAK_LOOP, NULL, 0, true)) return false;
+    return proxmark5_frame_synchronize();
 }
 
 bool proxmark5_frame_synchronize(void) {

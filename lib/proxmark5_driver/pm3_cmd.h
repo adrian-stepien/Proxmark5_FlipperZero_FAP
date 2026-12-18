@@ -504,6 +504,63 @@ typedef struct {
 #define CMD_QUIT_SESSION                                                  0x0113
 #define CMD_SET_DBGMODE                                                   0x0114
 #define CMD_STANDALONE                                                    0x0115
+#define CMD_STANDALONE_MODES                                              0x018E
+#define CMD_STANDALONE_FAVS                                               0x018F
+#define CMD_STANDALONE_FAV_SET                                            0x0190
+#define CMD_PM5_STANDALONE_START                                          0x0191
+// Longest installed mode ID is HF_DOEGOX_COMMIT (16 chars) plus NUL.
+#define STANDALONE_MODE_ID_MAX 20
+// Every mode compiled into the PM5MULTI launcher build.
+#define STANDALONE_MODES_MAX 37
+#define STANDALONE_FAV_SLOTS 4
+
+typedef struct {
+    uint8_t count;
+    char ids[STANDALONE_MODES_MAX][STANDALONE_MODE_ID_MAX];
+} PACKED standalone_modes_t;
+
+typedef struct {
+    char favs[STANDALONE_FAV_SLOTS][STANDALONE_MODE_ID_MAX];
+} PACKED standalone_favs_t;
+
+typedef struct {
+    uint8_t slot; // Zero-based, 0..3 for legacy requests
+    char id[STANDALONE_MODE_ID_MAX];
+} PACKED standalone_fav_set_t;
+
+// An empty FAVS request still reads the first four slots. Send the version
+// byte for all assignments. Older firmware ignores it and replies with 80 bytes.
+#define PM5_FAV_VERSION 1
+#define PM5_FAV_MAX 15
+typedef struct {
+    uint8_t version;
+    uint8_t active;
+    char favs[PM5_FAV_MAX][STANDALONE_MODE_ID_MAX];
+} PACKED pm5_favorites_t;
+
+// Extended FAV_SET checks the selection before writing a single slot.
+typedef struct {
+    standalone_fav_set_t change;
+    uint8_t active;
+    char previous[STANDALONE_MODE_ID_MAX];
+} PACKED pm5_fav_update_t;
+
+#define CMD_PM5_BUTTON_SLOTS 0x0192
+typedef struct {
+    uint8_t previous;
+    uint8_t active;
+} PACKED pm5_button_slots_t;
+
+static inline bool pm5_valid_slot_count(uint8_t count) {
+    return count == 1 || count == STANDALONE_FAV_SLOTS || count == PM5_FAV_MAX;
+}
+
+// The PM5 replies only once the started mode returns.
+typedef struct {
+    char id[STANDALONE_MODE_ID_MAX];
+    char input[STANDALONE_MODE_ID_MAX];
+} PACKED pm5_standalone_start_t;
+
 #define CMD_WTX                                                           0x0116
 #define CMD_TIA                                                           0x0117
 #define CMD_BREAK_LOOP                                                    0x0118

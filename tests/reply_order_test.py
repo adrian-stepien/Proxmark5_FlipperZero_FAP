@@ -152,6 +152,13 @@ void proxmark5_com_set_waiting(bool waiting) {
     waiting_for_reply = waiting;
 }
 
+bool proxmark5_com_prepare_large_reply(size_t size) {
+    (void)size;
+    return false;
+}
+
+void proxmark5_com_release_large_reply(void) {}
+
 bool proxmark5_com_send_spi(uint8_t* data, size_t length) {
     assert(!waiting_for_reply);
     PacketCommandNGPreamble header;

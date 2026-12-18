@@ -46,7 +46,9 @@ static bool main_page_input_callback(InputEvent* event, void* context) {
 
     MainPageModel* model = view_get_model(page->canvas_view);
     MainPageChoice choice = model->selected;
-    bool available = model->connected || choice == MainPageSaved;
+    // Saved and Standalone fetch their own data, so neither waits on the
+    // handshake; a failed handshake must not lock the menu out.
+    bool available = model->connected || choice == MainPageSaved || choice == MainPageHardware;
     view_commit_model(page->canvas_view, false);
     if(available) page->on_select(page->callback_context, choice);
     return true;

@@ -17,7 +17,11 @@ bool proxmark5_frame_operation_cancelled(void);
 // The operation owner can suspend cancellation while cleaning up.
 const volatile bool* proxmark5_frame_set_operation_cancel(const volatile bool* cancel);
 void proxmark5_frame_end_operation(void);
+// A cancelled or timed-out custom wait can leave a late reply on the link.
+void proxmark5_frame_require_sync(void);
 bool proxmark5_frame_synchronize(void);
+// With the link held, request an exit and check for a fresh ping reply.
+bool proxmark5_frame_break_loop(void);
 bool proxmark5_frame_echo(uint32_t* rtt_ms);
 
 // Parse packet, print debug packets, and cache non-print responses.
@@ -31,10 +35,15 @@ bool proxmark5_frame_pop(PacketResponseNG* packet);
 void proxmark5_frame_collect_download(uint16_t cmd, uint8_t* data, size_t capacity);
 int proxmark5_frame_finish_download(size_t* length);
 
+// With the link held, send an empty NG request and collect one exact-size reply.
+// The operation's cancellation flag and timeout cover the send and wait.
+int proxmark5_frame_request_fixed(uint16_t cmd, void* data, size_t size, uint32_t timeout_ms);
+
 // Public FIFO get interface for cached responses.
 bool proxmark5_frame_get_response(PacketResponseNG* packet);
 
-// Take first cached response that matches cmd. Returns false if no matched cmd.
+// Take the first matching cached response. NULL checks the active fixed reply
+// without consuming a queued packet or releasing the caller's buffer.
 bool proxmark5_frame_take_by_cmd(uint16_t cmd, PacketResponseNG* packet);
 
 void clearCommandBuffer(void);
@@ -60,7 +69,7 @@ void SendCommandMIX(
     void* data,
     size_t len);
 
-// Wait for response by command id until timeout_ms expires.
+// Wait for a queued packet, or for the fixed reply when packet is NULL.
 int proxmark5_frame_wait(
     uint16_t cmd,
     PacketResponseNG* packet,

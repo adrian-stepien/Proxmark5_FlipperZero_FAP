@@ -45,6 +45,17 @@ connection result and Read, Saved, Capture and Hardware.
   edit, Left/Right to choose and OK to apply. Back before Apply discards the
   edit.
 
+## Hardware → Standalone Modes
+
+The PM5 needs firmware with **STANDALONE=PM5MULTI**. The Flipper and client share the same favourites. Reopen the page to see changes made in the client.
+
+- **Up / Down** select a slot. Tap **Left** to assign a mode or choose **(empty)** to clear it.
+- **Hold Left** to switch between 1, 4 and 15 slots. Hidden favourites stay saved.
+- **Right** lists installed modes. **Back** returns to the slots.
+- **OK** runs a filled slot or edits an empty one. While running, **OK** requests a stop. **Back** only ends the wait.
+
+[See the screens, PM5 button controls and LED colours](docs/standalone.md)
+
 ## Links
 
 - [Proxmark3 firmware](https://github.com/RfidResearchGroup/proxmark3)
